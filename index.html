@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Voice Translator</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 700px;
+        margin: 40px auto;
+        padding: 20px;
+        background: #f0f4f8;
+      }
+      h1 {
+        text-align: center;
+        color: #2d3748;
+      }
+      .controls {
+        display: flex;
+        gap: 10px;
+        margin: 20px 0;
+      }
+      select,
+      button {
+        padding: 10px 16px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e0;
+        font-size: 15px;
+      }
+      button {
+        background: #4299e1;
+        color: white;
+        border: none;
+        cursor: pointer;
+        flex: 1;
+      }
+      button:hover {
+        background: #3182ce;
+      }
+      button:disabled {
+        background: #a0aec0;
+        cursor: not-allowed;
+      }
+      .box {
+        background: white;
+        border-radius: 12px;
+        padding: 20px;
+        margin: 15px 0;
+        min-height: 80px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+      }
+      .box h3 {
+        margin: 0 0 10px;
+        color: #4a5568;
+        font-size: 14px;
+        text-transform: uppercase;
+      }
+      .box p {
+        margin: 0;
+        font-size: 18px;
+        color: #2d3748;
+      }
+      .speak-btn {
+        background: #48bb78;
+        padding: 6px 14px;
+        font-size: 13px;
+        border-radius: 6px;
+        border: none;
+        color: white;
+        cursor: pointer;
+        margin-top: 10px;
+      }
+      .stop-btn {
+        background: #e53e3e;
+        padding: 6px 14px;
+        font-size: 13px;
+        border-radius: 6px;
+        border: none;
+        color: white;
+        cursor: pointer;
+        margin-top: 10px;
+        margin-left: 6px;
+      }
+      .stop-btn:hover {
+        background: #c53030;
+      }
+      .title-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 0;
+      }
+      .title-row h1 {
+        margin: 0;
+      }
+      .refresh-btn {
+        background: #667eea;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        padding: 8px 14px;
+        font-size: 18px;
+        cursor: pointer;
+        line-height: 1;
+        flex: unset;
+      }
+      .refresh-btn:hover {
+        background: #5a67d8;
+      }
+      .status {
+        text-align: center;
+        color: #e53e3e;
+        font-weight: bold;
+        min-height: 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="title-row">
+      <h1>🎙️ Voice Translator</h1>
+      <button class="refresh-btn" onclick="location.reload()" title="Refresh page">🔄</button>
+    </div>
+
+    <div class="controls">
+      <select id="sourceLang">
+        <option value="en-US">English</option>
+        <option value="ar-SA">Arabic</option>
+        <option value="fr-FR">French</option>
+        <option value="de-DE">German</option>
+        <option value="es-ES">Spanish</option>
+        <option value="zh-CN">Chinese</option>
+        <option value="ru-RU">Russian</option>
+        <option value="tr-TR">Turkish</option>
+      </select>
+      <span style="line-height: 42px">➡️</span>
+      <select id="targetLang">
+        <option value="ar-SA">Arabic</option>
+        <option value="en-US">English</option>
+        <option value="fr-FR">French</option>
+        <option value="de-DE">German</option>
+        <option value="es-ES">Spanish</option>
+        <option value="zh-CN">Chinese</option>
+        <option value="ru-RU">Russian</option>
+        <option value="tr-TR">Turkish</option>
+      </select>
+    </div>
+
+    <div style="gap:10px;">
+      <button id="startBtn" onclick="startListening()">🎤 Hold to Speak</button>
+      <button onclick="resetBtn()" title="Unlock microphone button" style="flex:unset; background:#ed8936;">⟳ Reset</button>
+    </div>
+    <p class="status" id="status"></p>
+
+    <div class="box">
+      <h3>🔊 Original</h3>
+      <p id="originalText">—</p>
+      <button class="speak-btn" onclick="speakOriginal()">▶ Play</button>
+      <button class="stop-btn" onclick="stopSpeaking()">⏹ Stop</button>
+    </div>
+
+    <div class="box">
+      <h3>🌍 Translation</h3>
+      <p id="translatedText">—</p>
+      <button class="speak-btn" onclick="speakTranslated()">▶ Play</button>
+      <button class="stop-btn" onclick="stopSpeaking()">⏹ Stop</button>
+    </div>
+
+    <script>
+      let recognition;
+      let lastOriginal = "";
+      let lastTranslated = "";
+      let isTranslating = false;
+
+      function getLangCode(bcp47) {
+        return bcp47.split("-")[0]; // 'en-US' → 'en'
+      }
+
+      function initRecognition() {
+        const SpeechRecognition =
+          window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRecognition) {
+          alert(
+            "Your browser does not support Speech Recognition. Please use Chrome or Edge.",
+          );
+          return null;
+        }
+        const rec = new SpeechRecognition();
+        rec.continuous = true;
+        rec.interimResults = true;
+        return rec;
+      }
+
+      async function startListening() {
+        const btn = document.getElementById("startBtn");
+        const status = document.getElementById("status");
+        const sourceLang = document.getElementById("sourceLang").value;
+
+        recognition = initRecognition();
+        if (!recognition) return;
+
+        recognition.lang = sourceLang;
+        recognition.continuous = true; // Keep listening for full duration
+        recognition.interimResults = false;
+
+        btn.disabled = true;
+
+        // --- Fixed Time Limit ---
+        const LISTEN_DURATION = 30; // seconds
+        let secondsLeft = LISTEN_DURATION;
+
+        status.textContent = `🎤 Listening... (${secondsLeft}s)`;
+
+        // Countdown timer — updates status every second
+        const countdown = setInterval(() => {
+          secondsLeft--;
+          if (secondsLeft > 0) {
+            status.textContent = `🎤 Listening... (${secondsLeft}s)`;
+          }
+        }, 1000);
+
+        // Auto-stop after duration
+        const autoStop = setTimeout(() => {
+          clearInterval(countdown);
+          recognition.stop();
+          status.textContent = "⏱️ Time's up! Translating...";
+        }, LISTEN_DURATION * 1000);
+        // ------------------------
+
+        recognition.onresult = async (event) => {
+          if (isTranslating) return; // already handling a result — ignore duplicates
+          isTranslating = true;
+
+          // Collect ALL results during the 30 seconds into one text
+          let spokenText = "";
+          for (let i = 0; i < event.results.length; i++) {
+            spokenText += event.results[i][0].transcript + " ";
+          }
+          spokenText = spokenText.trim();
+
+          clearTimeout(autoStop); // Cancel auto-stop (speech was detected)
+          clearInterval(countdown); // Cancel countdown display
+          recognition.stop(); // Stop listening — we have what we need
+
+          status.textContent = "🔄 Translating...";
+          document.getElementById("originalText").textContent = spokenText;
+          lastOriginal = spokenText;
+
+          const targetLang = document.getElementById("targetLang").value;
+          const translated = await translate(
+            spokenText,
+            getLangCode(sourceLang),
+            getLangCode(targetLang),
+          );
+
+          document.getElementById("translatedText").textContent = translated;
+          lastTranslated = translated;
+          status.textContent = "✅ Done! Playing both...";
+
+          speakText(spokenText, sourceLang, () => {
+            setTimeout(
+              () =>
+                speakText(translated, targetLang, () => {
+                  status.textContent = "";
+                  btn.disabled = false;
+                  isTranslating = false; // ready for next session
+                }),
+              1000,
+            );
+          });
+        };
+
+        recognition.onerror = (e) => {
+          clearTimeout(autoStop);
+          clearInterval(countdown);
+          status.textContent = "❌ Error: " + e.error;
+          btn.disabled = false;
+          isTranslating = false;
+        };
+
+        recognition.onend = () => {
+          clearTimeout(autoStop);
+          clearInterval(countdown);
+          if (btn.disabled && status.textContent.startsWith("🎤")) {
+            status.textContent = "❌ No speech detected";
+            btn.disabled = false;
+            isTranslating = false;
+          }
+        };
+
+        recognition.start();
+      }
+
+
+      const translationAPIs = [
+        // API 1: MyMemory with email (50k/day)
+        async (text, from, to) => {
+          const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${from}|${to}&de=your@email.com`;
+          const data = await fetch(url).then((r) => r.json());
+          if (data.responseStatus === 200)
+            return data.responseData.translatedText;
+          throw new Error("MyMemory limit reached");
+        },
+
+        // API 2: Lingva Translate (Google Translate wrapper, free, no limit)
+        async (text, from, to) => {
+          const url = `https://lingva.ml/api/v1/${from}/${to}/${encodeURIComponent(text)}`;
+          const data = await fetch(url).then((r) => r.json());
+          if (data.translation) return data.translation;
+          throw new Error("Lingva failed");
+        },
+
+        // API 3: LibreTranslate public instance
+        async (text, from, to) => {
+          const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${from}|${to}`;
+          const data = await fetch(url).then((r) => r.json());
+          if (data.responseData.translatedText)
+            return data.responseData.translatedText;
+          throw new Error("MyMemory fallback failed");
+        },
+      ];
+
+      // Try each API up to MAX_RETRIES times, stop as soon as one succeeds
+      async function translate(text, fromLang, toLang) {
+        const MAX_RETRIES = 3;
+        const RETRY_DELAY_MS = 1000;
+
+        for (const api of translationAPIs) {
+          for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+            try {
+              const result = await api(text, fromLang, toLang);
+              console.log(`✅ Success on attempt ${attempt}`);
+              return result; // stop immediately on success
+            } catch (err) {
+              console.warn(`⚠️ Attempt ${attempt}/${MAX_RETRIES} failed: ${err.message}`);
+              if (attempt < MAX_RETRIES) {
+                await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+              }
+            }
+          }
+          console.warn("All retries exhausted for this API, trying next...");
+        }
+        return "All translation services unavailable.";
+      }
+
+      function speakText(text, lang, onEnd) {
+        window.speechSynthesis.cancel();
+
+        function doSpeak() {
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = lang;
+          utterance.rate = 0.9;
+          utterance.pitch = 1.0;
+
+          // Explicitly find a matching voice (critical for Arabic on iOS)
+          const voices = window.speechSynthesis.getVoices();
+          const base = lang.split("-")[0].toLowerCase();
+          const matched =
+            voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ||
+            voices.find((v) => v.lang.toLowerCase().startsWith(base));
+          if (matched) utterance.voice = matched;
+
+          if (onEnd) utterance.onend = onEnd;
+
+          // iOS fix: speak must not run in the same tick as cancel()
+          setTimeout(() => window.speechSynthesis.speak(utterance), 100);
+        }
+
+        // On iOS voices load async — wait for them if not ready yet
+        const voices = window.speechSynthesis.getVoices();
+        if (voices.length > 0) {
+          doSpeak();
+        } else {
+          window.speechSynthesis.addEventListener("voiceschanged", doSpeak, {
+            once: true,
+          });
+        }
+      }
+
+      function stopSpeaking() {
+        window.speechSynthesis.cancel();
+      }
+
+      function resetBtn() {
+        if (recognition) recognition.abort();
+        window.speechSynthesis.cancel();
+        isTranslating = false;
+        document.getElementById("startBtn").disabled = false;
+        document.getElementById("status").textContent = "";
+      }
+
+      function speakOriginal() {
+        if (lastOriginal) {
+          speakText(lastOriginal, document.getElementById("sourceLang").value);
+        }
+      }
+
+      function speakTranslated() {
+        if (lastTranslated) {
+          speakText(
+            lastTranslated,
+            document.getElementById("targetLang").value,
+          );
+        }
+      }
+    </script>
+  </body>
+</html>
